@@ -1,0 +1,47 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Profile parses
+        run: python -c "import yaml; yaml.safe_load(open('profile.example.yml'))"
+
+      # The demo profile is built to fail. A clean exit here would mean the
+      # checks stopped detecting anything, so a zero exit is the failure case.
+      - name: Demo detects its planted failures
+        run: |
+          python preflight.py --demo --no-color && {
+            echo "::error::demo exited 0 but should have reported NO-GO"
+            exit 1
+          }
+          echo "demo correctly returned NO-GO"
+
+      - name: JSON output is valid and reports no-go
+        run: |
+          python preflight.py --demo --json > out.json || true
+          python - <<'PY'
+          import json, sys
+          d = json.load(open("out.json"))
+          assert d["verdict"] == "no-go", d["verdict"]
+          assert d["findings"], "no findings emitted"
+          for f in d["findings"]:
+              if f["status"] == "fail":
+                  assert f["fix"], f"finding {f['name']} has no remediation"
+                  assert f["owner"] in ("customer", "us", "either"), f["owner"]
+          print(f"{len(d['findings'])} findings, all failures carry a fix and an owner")
+          PY
