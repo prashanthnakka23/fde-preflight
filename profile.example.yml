@@ -1,0 +1,53 @@
+# Environment profile.
+#
+# One of these per customer. Written during scoping, run on day one, re-run
+# before every environment promotion. The diff between two runs of this file is
+# usually a better status update than anything you would write by hand.
+
+name: Acme Health · UAT (eu-west1)
+
+# Endpoints the application cannot start without. Keep this list honest: every
+# host here becomes a firewall ticket, and a list padded with "nice to have"
+# endpoints gets the whole request deprioritised.
+egress:
+  - host: api.anthropic.com
+    port: 443
+  - host: storage.googleapis.com
+    port: 443
+  - host: otel-collector.acme.internal
+    port: 4317
+
+# Checked for presence and shape only. Values are never read into the report,
+# never logged, never sent anywhere.
+secrets:
+  - env: MODEL_API_KEY
+    min_len: 40
+    fix: >
+      Inject from the customer's secret manager. The workload identity needs
+      read access on the secret itself, which is a separate grant from being
+      able to list that the secret exists.
+  - env: DATABASE_URL
+    min_len: 20
+  - env: OTEL_EXPORTER_OTLP_HEADERS
+
+compute:
+  min_memory_gb: 8
+  min_disk_gb: 40
+  disk_path: /var/lib/app
+  requires_binaries:
+    - python3
+    - curl
+  # Set true only if the deployment genuinely needs a GPU. A failed GPU check
+  # on a CPU-only deployment trains people to ignore the report.
+  gpu: false
+
+datastore:
+  host: pg-primary.acme.internal
+  port: 5432
+  requires_extensions:
+    - vector            # pgvector; not on every managed provider's allow-list
+    - pg_stat_statements
+
+clock:
+  # Any HTTPS endpoint that returns a Date header. A 401 or 404 works fine.
+  reference: https://api.anthropic.com/v1/messages
